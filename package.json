@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "scripts": {
+    "build:userscript": "node scripts/build-userscript.cjs",
+    "test": "node --test tests/market.test.js tests/fees.test.js tests/pool.test.js tests/edge.test.js tests/userscript.test.js"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
+  }
+}

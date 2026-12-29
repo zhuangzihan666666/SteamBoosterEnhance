@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Steam 卡包助手",
+  "version": "1.5.3",
+  "description": "在 Steam 补充包制作器中对比卡牌和背景均价、补充包行情和宝石成本，管理收藏夹、隐藏游戏并确认制作补充包。",
+  "permissions": ["storage"],
+  "content_scripts": [
+    {
+      "matches": ["https://steamcommunity.com/tradingcards/boostercreator*"],
+      "world": "MAIN",
+      "js": ["steam.js"]
+    },
+    {
+      "matches": ["https://steamcommunity.com/tradingcards/boostercreator*"],
+      "js": ["market.js", "fees.js", "pool.js", "styles.js", "view.js", "panel.js"]
+    }
+  ]
+}
