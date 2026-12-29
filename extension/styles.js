@@ -186,7 +186,7 @@ b { font-size:13px;font-weight:600 }
 nav b { color:var(--secondary) }
 .group { gap:8px }
 #manage,#folders,.pages button { background:var(--glass);backdrop-filter:blur(16px) saturate(150%);box-shadow:var(--shadow) }
-#manage,#back,#prev,#next,#sortDirection,.star,.hide { width:36px;height:36px;padding:0;border-radius:50%;flex:none }
+#manage,#back,#prev,#next,#sortDirection,.star,.hide,.enqueue,.queue-row button { width:36px;height:36px;padding:0;border-radius:50%;flex:none }
 #manage,.pages button { color:var(--accent) }
 input[type=checkbox] { margin:0;padding:0;min-height:0;width:20px;height:20px;flex:none;accent-color:var(--primary) }
 #ready { appearance:none;width:44px;height:26px;padding:2px;background:#84848e73 }
@@ -202,6 +202,21 @@ input[type=checkbox] { margin:0;padding:0;min-height:0;width:20px;height:20px;fl
 #ready:checked { background:#30b859 }
 #ready:checked::after { transform:translateX(18px) }
 .list { border-radius:18px;background:var(--surface);box-shadow:var(--shadow) }
+#main.in-queue > :is(.tools,.list,#fee-note),#main.in-queue :is(.search,#refresh) { display:none }
+#queue,.enqueue.on,.queue-row.current { color:var(--accent);background:var(--tint) }
+#queueCount { padding-inline:3px }
+#queueStop,.queue-row .remove { color:var(--red) }
+#queuePage { margin-top:20px }
+#queueGemChoice,#queueStatus { margin-top:12px;color:var(--secondary);font-size:13px }
+#queueRows { margin:14px 0 0;padding:0;list-style:none;overflow:hidden }
+#queueRows>li { padding:14px 18px }
+#queueRows>li+li { border-top:1px solid var(--line) }
+.queue-row { display:grid;grid-template-columns:28px minmax(0,1fr) auto auto;gap:16px;align-items:center }
+.queue-name,.queue-preview { overflow-wrap:anywhere }
+.queue-row .group { gap:6px }
+.queue-row .group button { background:transparent }
+.queue-preview { max-height:35vh;overflow:auto;margin:14px 0;padding:8px 12px 8px 40px;background:var(--surface);border-radius:14px }
+.queue-preview li { padding:5px 0 }
 .profit-tools,footer { padding:14px 18px;font-size:13px }
 .caption { gap:5px;color:var(--secondary);margin-right:4px }
 .profit-tools button { min-height:32px;padding:4px 12px;background:var(--fill) }
@@ -221,7 +236,7 @@ td:last-child,th:last-child { padding-right:20px }
 td:first-child { white-space:normal;overflow-wrap:anywhere;min-width:180px;max-width:300px }
 #grid :is(td,th):nth-child(n+9) { text-align:center;width:52px }
 #grid th:first-child { width:28% }
-th button,.price,.star,.hide { background:transparent;padding:4px;min-height:32px }
+th button,.price,.star,.hide,.enqueue { background:transparent;padding:4px;min-height:32px }
 th button.active,.price { color:var(--accent) }
 .game-link { color:inherit;font-size:15px;font-weight:600 }
 .game-link:hover,#sack:hover { color:var(--accent) }
@@ -238,7 +253,7 @@ th button.active,.price { color:var(--accent) }
 }
 .price { min-width:58px;font-weight:600;justify-content:flex-end }
 .price.unavailable { color:var(--secondary);font-weight:400 }
-.star,.hide { color:var(--secondary) }
+.star,.hide,.enqueue { color:var(--secondary) }
 .star.on { color:#ffad00 }
 .star.on svg { fill:currentColor }
 .state { font-size:13px;font-weight:600 }
@@ -305,7 +320,7 @@ p.line button:last-child { color:var(--red) }
   .make:enabled:hover { background:color-mix(in srgb,currentColor 20%,transparent) }
   nav button.active:hover { background:var(--selected) }
   tbody tr:hover { background:color-mix(in srgb,var(--accent) 4%,transparent) }
-  .price:enabled:hover,.star:hover,.hide:hover,.exchange-link:hover { background:var(--tint);color:var(--accent);text-decoration:none }
+  .price:enabled:hover,.star:hover,.hide:hover,.enqueue:hover,.exchange-link:hover,.queue-row .group button:enabled:hover { background:var(--tint);color:var(--accent);text-decoration:none }
   .star:enabled:hover { color:var(--orange) }
 }
 @container (max-width:1100px) {
@@ -338,9 +353,10 @@ p.line button:last-child { color:var(--red) }
     white-space:normal;
     overflow-wrap:anywhere;
   }
-  /* 操作按钮与名称同占首行，右侧预留两枚按钮的宽度，长游戏名向下换行。 */
-  #grid td:first-child { grid-area:1/1/2/-1;padding-right:86px }
+  /* 操作按钮与名称同占首行，右侧预留队列、收藏、隐藏三枚按钮的宽度。 */
+  #grid td:first-child { grid-area:1/1/2/-1;padding-right:126px }
   #grid td:nth-child(n+9) { grid-area:1/4;justify-self:end }
+  #grid td:nth-last-child(3) { margin-right:84px }
   #grid td:nth-last-child(2) { margin-right:42px }
   #grid td.state { grid-column:3/5 }
   #grid td[data-label]::before { content:attr(data-label);display:block;font-size:12px;color:var(--secondary);margin-bottom:4px }
@@ -368,6 +384,10 @@ p.line button:last-child { color:var(--red) }
   .profit-tools,footer { padding:12px }
 }
 @container (max-width:580px) {
+  #queueRows>li { padding:12px }
+  .queue-row { grid-template-columns:18px minmax(0,1fr) auto;gap:6px }
+  .queue-row .group { grid-area:2/2/3/4;justify-self:end }
+  .queue-heading button { padding-inline:10px }
   #main { --gutter:12px;border-radius:20px }
   header { gap:10px }
   h2 { font-size:21px }

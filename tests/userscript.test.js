@@ -50,7 +50,7 @@ test("脚本版独立运行，保留收藏、隔离账号并只制作确认的�
             window.calls.push([game.appid,choice])
             game.unavailable=true
             game.available_at_time="明天"
-            this.sm_flUserGooAmount=900
+            this.sm_flUserGooAmount-=game.price
           }
         }}
         window.calls=[]
@@ -63,6 +63,8 @@ test("脚本版独立运行，保留收藏、隔离账号并只制作确认的�
     await page.locator(".make").waitFor()
     assert.equal(await page.locator("#steam-card-pack-panel").count(),1)
     assert.deepEqual(await page.evaluate(()=>[values.has("prices1:11::old"),values.get("other")]),[false,"untouched"])
+    await page.locator(".enqueue").click()
+    assert.deepEqual(await page.evaluate(()=>values.get("prefs1:11").queue),["20"])
     await page.locator(".star").click()
     await page.locator("#body input[type=checkbox]").check()
     await page.locator("#back").click()
@@ -81,8 +83,22 @@ test("脚本版独立运行，保留收藏、隔离账号并只制作确认的�
       await page.locator(".make").waitFor()
     }
     await reopen("11")
+    assert.equal(await page.locator(".enqueue.on").count(),1)
     assert.equal(await page.locator(".star.on").count(),1)
+    // 模拟 Steam 只更新游戏对象与总数，没有 AJAX 事件。两包刚好用完宝石。
+    await page.evaluate(()=>{
+      unsafeWindow.CBoosterCreatorPage.sm_rgBoosterData[30]={name:"Second",appid:30,price:900}
+      document.querySelector("select").add(new Option("Second","30"))
+    })
+    await page.locator(".enqueue:not(.on)").click()
+    await page.locator("#queue").click()
+    await page.locator("#queueStart").click()
+    await page.locator("#confirmQueue").click()
+    await page.locator("#queueStatus").filter({hasText:"制作完成"}).waitFor()
+    assert.deepEqual(await page.evaluate(()=>window.calls),[[20,2],[30,2]])
+    assert.equal(await page.locator("#balance").innerText(),"0 宝石")
     await reopen("22")
+    assert.equal(await page.locator("#queueCount").innerText(),"0")
     assert.equal(await page.locator(".star.on").count(),0)
     await page.locator(".make").click()
     assert.deepEqual(await page.evaluate(()=>window.calls),[])

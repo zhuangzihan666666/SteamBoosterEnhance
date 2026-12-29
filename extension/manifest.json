@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Steam补充包增强版",
-  "version": "1.5.4",
-  "description": "在 Steam 补充包制作器中对比卡牌和背景均价、补充包行情和宝石成本，管理收藏夹、隐藏游戏并确认制作补充包。",
+  "version": "1.6.0",
+  "description": "在 Steam 补充包制作器中比较卡牌、背景和补充包行情，管理收藏夹和制作队列，确认后按顺序制作补充包。",
   "permissions": ["storage"],
   "content_scripts": [
     {

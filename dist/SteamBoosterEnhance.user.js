@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name          Steam补充包增强版
 // @namespace     https://github.com/zhuangzihan666666/SteamBoosterEnhance
-// @version       1.5.4
-// @description   在 Steam 补充包制作器中对比卡牌和背景均价、补充包行情和宝石成本，管理收藏夹、隐藏游戏并确认制作补充包。
+// @version       1.6.0
+// @description   在 Steam 补充包制作器中比较卡牌、背景和补充包行情，管理收藏夹和制作队列，确认后按顺序制作补充包。
 // @homepageURL   https://github.com/zhuangzihan666666/SteamBoosterEnhance
 // @supportURL    https://github.com/zhuangzihan666666/SteamBoosterEnhance/issues
 // @updateURL     https://raw.githubusercontent.com/zhuangzihan666666/SteamBoosterEnhance/main/dist/SteamBoosterEnhance.user.js
@@ -135,6 +135,61 @@ const userscriptStore = (() => {
     })}))
   })
 
+  let running=false
+  // 仅执行用户在同一个确认框内看到的有序清单。外部事件只能绑定按钮或停止，不能发起制作。
+  document.addEventListener("scp:prepareQueue",event=>{
+    const button=event.composedPath()[0]
+    const host=document.getElementById("steam-card-pack-panel")
+    if (!(button instanceof HTMLButtonElement) || button!==host?.shadowRoot?.getElementById("confirmQueue")) return
+    const plan=JSON.parse(event.detail)
+    const report=(state,id)=>button.dispatchEvent(new CustomEvent("scp:queueState",{detail:JSON.stringify({state,id})}))
+    let stopped=false
+    button.addEventListener("scp:stopQueue",()=>{stopped=true})
+    button.addEventListener("click",async click=>{
+      if(!click.isTrusted || button.disabled || running || !button.closest("dialog[open]")) return
+      button.disabled=true
+      const page=window.CBoosterCreatorPage
+      if(typeof page?.ExecuteCreateBooster!=="function") return report("unsupported")
+      const {items,account,restricted}=plan
+      if(!items.length || new Set(items.map(g=>g.id)).size!==items.length) return report("changed")
+      let expected=plan.balance
+      running=true
+      try {
+        for(const item of items) {
+          if(stopped || !host.isConnected) return report("stopped")
+          const game=page.sm_rgBoosterData[item.id]
+          const {balance,tradable,untradable}=gemAmounts(page)
+          // 每包重新核对账号、价格、余额和宝石类型，不根据预计余额继续花费。
+          if(page!==window.CBoosterCreatorPage || String(accountId())!==account ||
+             !game || String(game.appid)!==item.id || game.name!==item.name || game.series!==item.series ||
+             !Number.isSafeInteger(item.gems) || item.gems<=0 || Number(game.price)!==item.gems ||
+             game.unavailable || created.has(account+":"+item.id) || balance!==expected ||
+             !Number.isSafeInteger(tradable) || !Number.isSafeInteger(untradable) ||
+             // 纯可交易余额有时只更新总数。混合余额则必须等两类数量都与总数相符。
+             tradable<0 || untradable<0 || (untradable>0 && tradable+untradable!==balance) ||
+             balance<item.gems || (!restricted && tradable<item.gems)) return report("changed",item.id)
+          const preference=untradable>0 ? (restricted ? 3 : 1) : 2
+          report("pending",item.id)
+          const state=await new Promise(resolve=>{
+            let settled=false
+            submit(page,game,{...item,account},preference,s=>{
+              // 迟到的补查结果只更新余额与冷却，绝不重启已经停止的队列。
+              if(s==="updated" || (settled && s==="created")) report("updated",item.id)
+              else if(s!=="pending") {settled=true;resolve(s)}
+            },true)
+          })
+          if(state!=="created") return report(state,item.id)
+          expected-=item.gems
+          report("created",item.id)
+          if(item!==items.at(-1) && !stopped) await new Promise(resolve=>setTimeout(resolve,600))
+        }
+        report("done")
+      } catch {report("unknown")}
+      finally {running=false}
+    })
+    report("bound")
+  })
+
   // 跨环境事件仅用于绑定确认按钮，不能凭事件直接扣宝石。只接受当前弹窗内的真实点击。
   document.addEventListener("scp:prepare", event => {
     const button = event.composedPath()[0]
@@ -143,7 +198,7 @@ const userscriptStore = (() => {
     const report = state => button.dispatchEvent(new CustomEvent("scp:craftState", {detail:state}))
     button.addEventListener("click", click => {
       const dialog = button.closest("dialog[open]")
-      if (!click.isTrusted || !dialog || button.disabled) return
+      if (!click.isTrusted || !dialog || button.disabled || running) return
       button.disabled = true
       const page = window.CBoosterCreatorPage
       const game = page?.sm_rgBoosterData?.[snapshot.id]
@@ -164,81 +219,94 @@ const userscriptStore = (() => {
         return report("changed")
       }
 
-      // 原生函数没有返回 Promise，只监听本次制作请求。
-      const events = window.$J?.(document)
-      const onCooldown = () => window.CBoosterCreatorPage?.sm_rgBoosterData?.[snapshot.id]?.unavailable
-      // 部分页面只更新游戏对象，既不修改下拉项，也不派发全局 AJAX 事件。
-      const poll = setInterval(()=>{ if (onCooldown()) finish("created") }, 250)
-      const timer = setTimeout(()=>finish("unknown"), 30000)
-      // 优先用回执立即更新。若页面无回调，或回执缺少下次时间，最多额外读取一次制作器。
-      let checked=false, failed=false
-      const fallback = setTimeout(verify, 2500)
-      async function verify() {
-        if (checked) return
-        checked=true
-        try {
-          const result=await lookupCooldown(snapshot)
-          if (!result || failed) return
-          if (!created.has(key)) return finish("created",result)
-          if (result.next) {
-            created.set(key,result.next)
-            report("updated")
-          }
-        } catch { /* 补查失败不撤销已确认的冷却，也不重发制作请求。 */ }
-      }
-      function finish(state, data) {
-        clearTimeout(timer)
-        clearTimeout(fallback)
-        clearInterval(poll)
-        events?.off("ajaxComplete", complete)
-        if (String(accountId())!==snapshot.account) return report("unknown")
-        if (state==="created" || onCooldown()) {
-          created.set(key,game.available_at_time || data?.next || "")
-          // 回执未提供宝石分类时不能猜测受限余额。无受限宝石时，剩余宝石均可交易。
-          const total = Number(data?.goo_amount)
-          if (data?.goo_amount!=null && Number.isFinite(total) && total>=0 && total!==Number(page.sm_flUserGooAmount)) {
-            receipt = {account:snapshot.account, before:Number(page.sm_flUserGooAmount), amounts:{
-              balance:total, tradable:untradable ? Number(data.tradable_goo_amount) : total,
-              untradable:untradable ? Number(data.untradable_goo_amount) : 0
-            }}
-          }
-          report("created")
-          if (!created.get(key)) verify()
-          return
-        }
-        failed=state==="failed"
-        report(state)
-        if (!failed) verify()
-      }
-      function complete(_, xhr, settings) {
-        const url = new URL(settings.url, location.href)
-        if (url.origin!==location.origin || !/^\/tradingcards\/ajaxcreatebooster\/?$/.test(url.pathname) ||
-            new URLSearchParams(settings.data).get("appid") !== snapshot.id) return
-        let data = xhr.responseJSON
-        if (!data && xhr.responseText) {
-          try { data=JSON.parse(xhr.responseText) } catch { /* 非 JSON 响应不能据此判定成功。 */ }
-        }
-        // HTTP 200 本身不能证明制作成功，还要核对 Steam 返回的业务结果与卡包归属。
-        const id = data?.purchase_result?.appid
-        if (id!=null && String(id)!==snapshot.id) return
-        const success = data?.success===true || Number(data?.success)===1
-        if (xhr.status>=200 && xhr.status<300 && (success || (data?.success==null && id!=null))) {
-          return finish("created", data)
-        }
-        // 连接中断或异常响应时，服务端可能已扣除宝石，不能直接恢复按钮让用户重试。
-        if (xhr.status>=400 && xhr.status<500 || data?.success!=null && !success) finish("failed")
-        else if (!xhr.status || xhr.status>=500) finish("unknown")
-      }
-      events?.on("ajaxComplete", complete)
-      report("pending")
-      try {
-        page.ExecuteCreateBooster(game, preference)
-      } catch {
-        finish("unknown")
-      }
+      submit(page,game,snapshot,preference,report,false)
     })
     report("bound")
   })
+
+  // 单包和队列复用同一条 Steam 原生制作路径。每次调用只监听当前 AppID 的结果。
+  function submit(page,game,snapshot,preference,report,batch) {
+    const key=snapshot.account+":"+snapshot.id
+    const {untradable}=gemAmounts(page)
+    // 队列用行内进度代替连续弹出的拆包窗口，其他游戏的弹窗仍交给 Steam。
+    const original=page.ShowBoosterCreatedDialog
+    function showResult(result) {
+      if(String(result?.appid)!==snapshot.id) return original.apply(this,arguments)
+    }
+    const events = window.$J?.(document)
+    const onCooldown = () => window.CBoosterCreatorPage?.sm_rgBoosterData?.[snapshot.id]?.unavailable
+    // 部分页面只更新游戏对象，既不修改下拉项，也不派发全局 AJAX 事件。
+    const poll = setInterval(()=>{ if (onCooldown()) finish("created") }, 250)
+    const timer = setTimeout(()=>finish("unknown"), 30000)
+    // 优先用回执立即更新。若页面无回调，或回执缺少下次时间，最多额外读取一次制作器。
+    let checked=false, failed=false
+    const fallback = setTimeout(verify, 2500)
+    async function verify() {
+      if (checked) return
+      checked=true
+      try {
+        const result=await lookupCooldown(snapshot)
+        if (!result || failed) return
+        if (!created.has(key)) return finish("created",result)
+        if (result.next) {
+          created.set(key,result.next)
+          report("updated")
+        }
+      } catch { /* 补查失败不撤销已确认的冷却，也不重发制作请求。 */ }
+    }
+    function finish(state, data) {
+      if(page.ShowBoosterCreatedDialog===showResult) page.ShowBoosterCreatedDialog=original
+      clearTimeout(timer)
+      clearTimeout(fallback)
+      clearInterval(poll)
+      events?.off("ajaxComplete", complete)
+      if (String(accountId())!==snapshot.account) return report("unknown")
+      if (state==="created" || onCooldown()) {
+        created.set(key,game.available_at_time || data?.next || "")
+        // 回执未提供宝石分类时不能猜测受限余额。无受限宝石时，剩余宝石均可交易。
+        const total = Number(data?.goo_amount)
+        if (data?.goo_amount!=null && Number.isFinite(total) && total>=0 && total!==Number(page.sm_flUserGooAmount)) {
+          receipt = {account:snapshot.account, before:Number(page.sm_flUserGooAmount), amounts:{
+            balance:total, tradable:untradable ? Number(data.tradable_goo_amount) : total,
+            untradable:untradable ? Number(data.untradable_goo_amount) : 0
+          }}
+        }
+        report("created")
+        if (!batch && !created.get(key)) verify()
+        return
+      }
+      failed=state==="failed"
+      report(state)
+      if (!failed) verify()
+    }
+    function complete(_, xhr, settings) {
+      const url = new URL(settings.url, location.href)
+      if (url.origin!==location.origin || !/^\/tradingcards\/ajaxcreatebooster\/?$/.test(url.pathname) ||
+          new URLSearchParams(settings.data).get("appid") !== snapshot.id) return
+      let data = xhr.responseJSON
+      if (!data && xhr.responseText) {
+        try { data=JSON.parse(xhr.responseText) } catch { /* 非 JSON 响应不能据此判定成功。 */ }
+      }
+      // HTTP 200 本身不能证明制作成功，还要核对 Steam 返回的业务结果与卡包归属。
+      const id = data?.purchase_result?.appid
+      if (id!=null && String(id)!==snapshot.id) return
+      const success = data?.success===true || Number(data?.success)===1
+      if (xhr.status>=200 && xhr.status<300 && (success || (data?.success==null && id!=null))) {
+        return finish("created", data)
+      }
+      // 连接中断或异常响应时，服务端可能已扣除宝石，不能直接恢复按钮让用户重试。
+      if (xhr.status>=400 && xhr.status<500 || data?.success!=null && !success) finish("failed")
+      else if (!xhr.status || xhr.status>=500) finish("unknown")
+    }
+    events?.on("ajaxComplete", complete)
+    report("pending")
+    try {
+      if(batch && typeof original==="function") page.ShowBoosterCreatedDialog=showResult
+      page.ExecuteCreateBooster(game, preference)
+    } catch {
+      finish("unknown")
+    }
+  }
 })()
 ;
 })(unsafeWindow);
@@ -720,7 +788,7 @@ b { font-size:13px;font-weight:600 }
 nav b { color:var(--secondary) }
 .group { gap:8px }
 #manage,#folders,.pages button { background:var(--glass);backdrop-filter:blur(16px) saturate(150%);box-shadow:var(--shadow) }
-#manage,#back,#prev,#next,#sortDirection,.star,.hide { width:36px;height:36px;padding:0;border-radius:50%;flex:none }
+#manage,#back,#prev,#next,#sortDirection,.star,.hide,.enqueue,.queue-row button { width:36px;height:36px;padding:0;border-radius:50%;flex:none }
 #manage,.pages button { color:var(--accent) }
 input[type=checkbox] { margin:0;padding:0;min-height:0;width:20px;height:20px;flex:none;accent-color:var(--primary) }
 #ready { appearance:none;width:44px;height:26px;padding:2px;background:#84848e73 }
@@ -736,6 +804,21 @@ input[type=checkbox] { margin:0;padding:0;min-height:0;width:20px;height:20px;fl
 #ready:checked { background:#30b859 }
 #ready:checked::after { transform:translateX(18px) }
 .list { border-radius:18px;background:var(--surface);box-shadow:var(--shadow) }
+#main.in-queue > :is(.tools,.list,#fee-note),#main.in-queue :is(.search,#refresh) { display:none }
+#queue,.enqueue.on,.queue-row.current { color:var(--accent);background:var(--tint) }
+#queueCount { padding-inline:3px }
+#queueStop,.queue-row .remove { color:var(--red) }
+#queuePage { margin-top:20px }
+#queueGemChoice,#queueStatus { margin-top:12px;color:var(--secondary);font-size:13px }
+#queueRows { margin:14px 0 0;padding:0;list-style:none;overflow:hidden }
+#queueRows>li { padding:14px 18px }
+#queueRows>li+li { border-top:1px solid var(--line) }
+.queue-row { display:grid;grid-template-columns:28px minmax(0,1fr) auto auto;gap:16px;align-items:center }
+.queue-name,.queue-preview { overflow-wrap:anywhere }
+.queue-row .group { gap:6px }
+.queue-row .group button { background:transparent }
+.queue-preview { max-height:35vh;overflow:auto;margin:14px 0;padding:8px 12px 8px 40px;background:var(--surface);border-radius:14px }
+.queue-preview li { padding:5px 0 }
 .profit-tools,footer { padding:14px 18px;font-size:13px }
 .caption { gap:5px;color:var(--secondary);margin-right:4px }
 .profit-tools button { min-height:32px;padding:4px 12px;background:var(--fill) }
@@ -755,7 +838,7 @@ td:last-child,th:last-child { padding-right:20px }
 td:first-child { white-space:normal;overflow-wrap:anywhere;min-width:180px;max-width:300px }
 #grid :is(td,th):nth-child(n+9) { text-align:center;width:52px }
 #grid th:first-child { width:28% }
-th button,.price,.star,.hide { background:transparent;padding:4px;min-height:32px }
+th button,.price,.star,.hide,.enqueue { background:transparent;padding:4px;min-height:32px }
 th button.active,.price { color:var(--accent) }
 .game-link { color:inherit;font-size:15px;font-weight:600 }
 .game-link:hover,#sack:hover { color:var(--accent) }
@@ -772,7 +855,7 @@ th button.active,.price { color:var(--accent) }
 }
 .price { min-width:58px;font-weight:600;justify-content:flex-end }
 .price.unavailable { color:var(--secondary);font-weight:400 }
-.star,.hide { color:var(--secondary) }
+.star,.hide,.enqueue { color:var(--secondary) }
 .star.on { color:#ffad00 }
 .star.on svg { fill:currentColor }
 .state { font-size:13px;font-weight:600 }
@@ -839,7 +922,7 @@ p.line button:last-child { color:var(--red) }
   .make:enabled:hover { background:color-mix(in srgb,currentColor 20%,transparent) }
   nav button.active:hover { background:var(--selected) }
   tbody tr:hover { background:color-mix(in srgb,var(--accent) 4%,transparent) }
-  .price:enabled:hover,.star:hover,.hide:hover,.exchange-link:hover { background:var(--tint);color:var(--accent);text-decoration:none }
+  .price:enabled:hover,.star:hover,.hide:hover,.enqueue:hover,.exchange-link:hover,.queue-row .group button:enabled:hover { background:var(--tint);color:var(--accent);text-decoration:none }
   .star:enabled:hover { color:var(--orange) }
 }
 @container (max-width:1100px) {
@@ -872,9 +955,10 @@ p.line button:last-child { color:var(--red) }
     white-space:normal;
     overflow-wrap:anywhere;
   }
-  /* 操作按钮与名称同占首行，右侧预留两枚按钮的宽度，长游戏名向下换行。 */
-  #grid td:first-child { grid-area:1/1/2/-1;padding-right:86px }
+  /* 操作按钮与名称同占首行，右侧预留队列、收藏、隐藏三枚按钮的宽度。 */
+  #grid td:first-child { grid-area:1/1/2/-1;padding-right:126px }
   #grid td:nth-child(n+9) { grid-area:1/4;justify-self:end }
+  #grid td:nth-last-child(3) { margin-right:84px }
   #grid td:nth-last-child(2) { margin-right:42px }
   #grid td.state { grid-column:3/5 }
   #grid td[data-label]::before { content:attr(data-label);display:block;font-size:12px;color:var(--secondary);margin-bottom:4px }
@@ -902,6 +986,10 @@ p.line button:last-child { color:var(--red) }
   .profit-tools,footer { padding:12px }
 }
 @container (max-width:580px) {
+  #queueRows>li { padding:12px }
+  .queue-row { grid-template-columns:18px minmax(0,1fr) auto;gap:6px }
+  .queue-row .group { grid-area:2/2/3/4;justify-self:end }
+  .queue-heading button { padding-inline:10px }
   #main { --gutter:12px;border-radius:20px }
   header { gap:10px }
   h2 { font-size:21px }
@@ -987,6 +1075,10 @@ const paths = {
   filter:"M3 6h18 M6 12h12 M9 18h6",
   search:"M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6",
   close:"M6 6l12 12 M6 18L18 6",
+  queue:"M4 6h16M4 12h9M4 18h9M16 12l5 3-5 3z",
+  enqueue:"M4 6h16M4 12h8M4 18h8M18 12v8M14 16h8",
+  queued:"M4 6h16M4 12h8M4 18h8M14 16l3 3 5-6",
+  up:"M6 15l6-6 6 6",
   down:"M6 9l6 6 6-6", left:"M15 6l-6 6 6 6", right:"M9 6l6 6-6 6"
 }
 const icon = name => '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[name]+'"/></svg>'
@@ -996,7 +1088,7 @@ const panelMarkup = `
   <header>
     <span class="app-icon">${icon("cards")}</span>
     <div class="heading">
-      <h2>补充包行情</h2>
+      <h2 id="panelTitle">补充包行情</h2>
       <div class="metrics">
         <span>${icon("gem")}<span id="balance"></span></span>
         <a id="sack" target="_blank" rel="noopener"></a>
@@ -1016,8 +1108,19 @@ const panelMarkup = `
       <span class="pick">${icon("folder")}<select id="folders" aria-label="切换收藏夹"></select>${icon("down")}</span>
       <button id="manage" title="管理收藏夹" aria-label="管理收藏夹">${icon("manage")}</button>
     </div>
+    <button id="queue" aria-controls="queuePage" aria-expanded="false">${icon("queue")}制作队列<b id="queueCount">0</b></button>
     <label class="right">仅可制作<input type="checkbox" role="switch" id="ready"></label>
   </div>
+  <section id="queuePage" aria-label="制作队列" hidden>
+    <div class="line queue-heading">
+      <button id="queueBack">${icon("left")}返回行情</button>
+      <button class="primary right" id="queueStart">${icon("queue")}一键制作</button>
+      <button class="right" id="queueStop" hidden>停止制作</button>
+    </div>
+    <label id="queueGemChoice" hidden><input type="checkbox" id="queueRestricted"><span id="queueGemText"></span></label>
+    <div id="queueStatus" role="status"></div>
+    <ol id="queueRows" class="list"></ol>
+  </section>
   <div class="list">
     <div class="profit-tools" role="group" aria-label="利润筛选与排序">
       <div class="group filters">
@@ -1076,12 +1179,13 @@ const panelMarkup = `
   const $ = id => root.getElementById(id)
   const detail = $("detail"), store = typeof userscriptStore==="undefined" ? chrome.storage.local : userscriptStore
   const kinds = ["normal","foil","pack","background"]
-  const titles = ["游戏名","普通卡均价","闪亮卡均价","补充包售价","背景均价","所需宝石","制作成本","制作状态","收藏","隐藏"]
+  const titles = ["游戏名","普通卡均价","闪亮卡均价","补充包售价","背景均价","所需宝石","制作成本","制作状态","队列","收藏","隐藏"]
   const detailTitles = ["物品","当前售价","在售数量","最高求购价","扣费实收"]
   const sackHash = "753-Sack of Gems"
   const size = 12, ttl = 30 * 60000
   let games = [], balance, owner, prefix, prefs, sack, page = 0, mode = "all", sort = 0, direction = 1
   let account, tradable, untradable, crafting = null
+  let queueRun=null, queueMessage=""
   let visible = [], filtered = [], paused = false, busy = false
   let feedback = "", feeConfig=null, profitFilter=null
   const profitKinds=["open","craft"]
@@ -1110,6 +1214,7 @@ const panelMarkup = `
     btn.innerHTML=icon(glyph)
     btn.title=title
     btn.setAttribute("aria-label",title)
+    return btn
   }
 
   // 页面脚本与扩展处于不同的 JS 环境，按需同步 Steam 制作后的余额和冷却状态。
@@ -1154,10 +1259,20 @@ const panelMarkup = `
     folders()
     render()
     try { await store.set({[owner]:prefs}) }
-    catch { feedback = "本地保存失败，请检查扩展存储空间"; status() }
+    catch {
+      feedback = "本地保存失败，请检查扩展存储空间"
+      if(!$("queuePage").hidden) {queueMessage=feedback;renderQueue()}
+      else status()
+    }
   }
   function syncPreferences(value) {
     if (!value) return
+    // 其他标签页调整了队列或隐藏状态时，不能继续按旧清单扣宝石。
+    if(JSON.stringify(value.queue)!==JSON.stringify(prefs.queue) || JSON.stringify(value.hidden)!==JSON.stringify(prefs.hidden)) {
+      queueMessage=""
+      if(queueRun) stopQueue()
+      else if(detail.open && $("confirmQueue")) detail.close()
+    }
     prefs = value
     if (!categories.includes(mode) && mode!=="favorites" && !prefs.folders.some(f=>f.id===mode)) mode="all"
     folders()
@@ -1228,8 +1343,167 @@ const panelMarkup = `
 
   const ready = g => !g.cooldown && balance >= g.gems
 
+  // 队列按账号保存，顺序与行情排序、搜索、收藏夹和分页完全独立。成功后保留条目供下次使用。
+  const queuedIds=()=>[...new Set(prefs.queue || [])]
+  function setQueue(ids) {
+    if(queueRun) return
+    prefs.queue=ids
+    queueMessage=""
+    save()
+  }
+  function queuePlan() {
+    const byId=new Map(games.map(g=>[g.id,g]))
+    const restricted=untradable>0 && $("queueRestricted").checked
+    const known=Number.isFinite(tradable) && Number.isFinite(untradable)
+    const items=[], hidden=new Set(prefs.hidden)
+    let left=known ? (restricted ? balance : Math.min(balance,tradable)) : 0
+    let cost=0,blocked=false
+    const rows=queuedIds().map(id=>{
+      const game=byId.get(id)
+      let state=""
+      if(!game) state="已不可用"
+      else if(hidden.has(id)) state="已隐藏"
+      else if(game.cooldown) state="冷却中"
+      else if(!known) state="余额未知"
+      else if(blocked) state="等待补充"
+      else if(game.gems>left) {
+        // 严格按行执行，余额不足时不能越过队首改做后面更便宜的包。
+        blocked=true
+        state="宝石不足"
+      } else {
+        left-=game.gems
+        cost+=game.gems
+        items.push(game)
+      }
+      return {id,game,state}
+    })
+    return {items,rows,restricted,known,cost,blocked}
+  }
+  function renderQueue() {
+    const {rows,items,cost,known,blocked}=queuePlan()
+    const run=queueRun
+    $("queueGemChoice").hidden=!known || !(untradable>0)
+    if(!$("queueGemChoice").hidden) {
+      $("queueGemText").textContent="优先使用不可交易宝石（"+untradable.toLocaleString()+"），制成的补充包可能受交易限制。未勾选时仅使用可交易宝石（"+tradable.toLocaleString()+"）。"
+    }
+    $("queueRestricted").disabled=$("queueBack").disabled=Boolean(run)
+    $("queueStart").hidden=Boolean(run)
+    $("queueStart").disabled=Boolean(crafting) || !items.length
+    $("queueStop").hidden=!run
+    $("queueStop").disabled=Boolean(run?.stopping)
+    $("queueStatus").textContent=run
+      ? (run.stopping?"正在停止，等待当前制作结果":"正在制作")+" · 已完成 "+run.done.size+" / "+run.total
+      : queueMessage || (crafting?"等待上次制作结果":!known?"无法读取宝石类型，请刷新制作器":
+        "共 "+rows.length+" 款 · 本次可制作 "+items.length+" 包 · 消耗 "+cost.toLocaleString()+" 宝石"+
+        (blocked?" · 宝石不足时按顺序停止":""))
+    const list=$("queueRows")
+    list.replaceChildren()
+    if(!rows.length) add(list,"li","队列为空。返回行情，点击游戏旁的队列图标即可添加。","muted")
+    rows.forEach(({id,game,state},index)=>{
+      const row=add(list,"li","","queue-row")
+      const active=run?.current===id
+      const done=run?.done.has(id)
+      row.classList.toggle("current",active)
+      add(row,"b",String(index+1),"muted")
+      const title=add(row,"div","","queue-name")
+      add(title,"strong",game?.name || "AppID "+id)
+      add(title,"small",game?game.gems.toLocaleString()+" 宝石"+(game.next?" · "+game.next:""):"不在当前制作器中")
+      add(row,"b",done?"已制作":active?"制作中…":state || "待制作",done?"ok":active?"current":state?"warn":"muted")
+      const actions=add(row,"div","","group")
+      const move=step=>{
+        const ids=queuedIds()
+        ids.splice(index,1)
+        ids.splice(index+step,0,id)
+        setQueue(ids)
+      }
+      action(actions,"","up","上移",()=>move(-1)).disabled=Boolean(run) || index===0
+      action(actions,"","down","下移",()=>move(1)).disabled=Boolean(run) || index===rows.length-1
+      action(actions,"remove","close","移出制作队列",()=>setQueue(queuedIds().filter(x=>x!==id))).disabled=Boolean(run)
+    })
+  }
+  function stopQueue() {
+    if(!queueRun) return
+    queueRun.stopping=true
+    queueRun.button.dispatchEvent(new Event("scp:stopQueue"))
+    renderQueue()
+  }
+  function confirmQueue() {
+    if(queueRun || crafting || detail.open) return
+    if(!read()) {queueMessage="账号或余额已变化，请刷新 Steam 页面";renderQueue();return}
+    const {items,cost,restricted,blocked}=queuePlan()
+    if(!items.length) {queueMessage="当前没有可制作的补充包";render();return}
+    const area=add(popup("确认一键制作"),"section","","craft")
+    add(area,"strong","按顺序制作 "+items.length+" 包，共消耗 "+cost.toLocaleString()+" 宝石")
+    add(area,"small","制作后剩余 "+(balance-cost).toLocaleString()+" 宝石"+(blocked?"，下一包宝石不足，将在此停止。":""))
+    if(untradable>0) add(area,"small",restricted?"优先使用不可交易宝石，补充包可能受交易限制。":"仅使用可交易宝石。",restricted?"warn":"")
+    const list=add(area,"ol","","queue-preview")
+    for(const game of items) add(list,"li",game.name+" · "+game.gems.toLocaleString()+" 宝石")
+    const actions=add(area,"div","","line")
+    add(actions,"button","取消","right",()=>detail.close())
+    const button=add(actions,"button","确认制作","primary")
+    button.id="confirmQueue"
+    button.disabled=true
+    const message=add(area,"small","无法连接制作器，请刷新 Steam 页面。","warn")
+    const run={button,done:new Set(),total:items.length}
+    button.addEventListener("scp:queueState",event=>{
+      const {state,id}=JSON.parse(event.detail)
+      if(state==="bound") {button.disabled=false;message.textContent="";return}
+      if(state==="updated") {
+        const pending=crafting===id
+        if(read()) {
+          if(pending && !crafting) queueMessage="已确认上一包制作成功，队列已停止"
+          render()
+        }
+        return
+      }
+      if(state==="pending") {
+        queueRun=run
+        run.current=id
+        if(detail.open) detail.close()
+      } else if(state==="created") {
+        run.done.add(id)
+        run.current=null
+      } else {
+        if(detail.open) detail.close()
+        queueRun=null
+        $("queueRestricted").checked=false
+        const result={done:blocked?"剩余宝石不足，已停止":"制作完成",stopped:"已停止",failed:"制作失败，已停止",
+          changed:"制作条件已变化，已停止",unsupported:"Steam 制作器不可用",unknown:"结果未确认，请核对库存并刷新页面"}
+        queueMessage=(result[state] || result.unknown)+" · 已制作 "+run.done.size+" 包"
+        // 结果不明时，保留单包锁直到 Steam 确认冷却或用户刷新页面，绝不自动重试。
+        if(state==="unknown") {
+          crafting=id || run.current || "unknown"
+          $("craftNotice").textContent="队列中有一包制作结果未确认，请核对 Steam 库存并刷新页面。"
+        }
+      }
+      read()
+      render()
+    })
+    button.dispatchEvent(new CustomEvent("scp:prepareQueue",{bubbles:true,composed:true,
+      detail:JSON.stringify({account,items,balance,restricted})}))
+  }
+  function toggleQueue(open) {
+    if(queueRun) return
+    $("queuePage").hidden=!open
+    $("panelTitle").textContent=open?"制作队列":"补充包行情"
+    $("main").setAttribute("aria-label",$("panelTitle").textContent)
+    $("queue").setAttribute("aria-expanded",String(open))
+    $("main").classList.toggle("in-queue",open)
+    if(open) {
+      $("queueRestricted").checked=false
+      queueMessage=read()?"":"请刷新 Steam 页面"
+    }
+    render()
+    if(!open) load()
+  }
+  $("queue").onclick=()=>toggleQueue(true)
+  $("queueBack").onclick=()=>toggleQueue(false)
+  $("queueRestricted").onchange=()=>{queueMessage="";renderQueue()}
+  $("queueStart").onclick=confirmQueue
+  $("queueStop").onclick=stopQueue
+
   function confirmCraft(game) {
-    if (crafting || detail.open) return
+    if (crafting || queueRun || detail.open) return
     const current = read() && games.find(g=>g.id===game.id)
     const area = add(popup("制作补充包"),"section","","craft")
     if (!current || !ready(current) || current.gems!==game.gems || current.name!==game.name || current.series!==game.series) {
@@ -1348,6 +1622,9 @@ const panelMarkup = `
   function render() {
     if (!prefs) return
     $("balance").textContent = balance.toLocaleString() + " 宝石"
+    const queued=new Set(queuedIds())
+    $("queueCount").textContent=queued.size
+    if(!$("queuePage").hidden) {renderQueue();return}
     $("sack").href = Market.listing(sackHash)
     $("sack").textContent = "一袋宝石 " + Market.format(sack) + (sack ? " · " + time(sack.at) : "")
     const query = $("query").value.trim().toLowerCase()
@@ -1462,6 +1739,10 @@ const panelMarkup = `
       } else state.textContent=g.cooldown?"冷却中":"宝石不足"
       if(g.cooldown && g.next) add(state,"small",g.next)
       if(balance<g.gems) add(state,"small","还差 "+(g.gems-balance)+" 宝石")
+      const inQueue=queued.has(g.id)
+      const queueBtn=action(cell(),"enqueue"+(inQueue?" on":""),inQueue?"queued":"enqueue",inQueue?"移出制作队列":"加入制作队列",
+        ()=>setQueue(inQueue?queuedIds().filter(id=>id!==g.id):[...queuedIds(),g.id]))
+      queueBtn.setAttribute("aria-pressed",String(inQueue))
       const names=prefs.folders.filter(f=>f.ids.includes(g.id)).map(f=>f.name)
       action(cell(),"star"+(names.length?" on":""),"star",names.join("、")||"加入收藏夹",()=>edit(g))
       action(cell(),"hide",mode==="hidden"?"eye":"hide",mode==="hidden"?"恢复":"隐藏",()=>{
@@ -1565,7 +1846,7 @@ const panelMarkup = `
 
   // 每次只额外占用一个并发位置；当前页优先，其他游戏继续在后台逐个验证。
   async function scanOrders() {
-    if(checking || paused || detail.open || Date.now()<pool.until || !checks.size) return
+    if(checking || paused || detail.open || !$("queuePage").hidden || Date.now()<pool.until || !checks.size) return
     const byId=new Map(games.map(g=>[g.id,g]))
     for(const id of new Set([...visible.map(g=>g.id),...checks])) {
       if(!checks.has(id)) continue
@@ -1637,6 +1918,8 @@ const panelMarkup = `
   }
   let forceSack=false, revision=0
   async function load() {
+    // 查看制作队列时暂停派发新行情任务，返回后沿用原先的进度和手动暂停状态。
+    if(!$("queuePage").hidden) return
     if(Date.now()<pool.until) {
       feedback="市场请求暂停至 "+time(pool.until)
       status()
@@ -1660,7 +1943,7 @@ const panelMarkup = `
       }
       const workers=new Set()
       while(true) {
-        if(paused || forceSack || detail.open || Date.now()<pool.until) {
+        if(paused || forceSack || detail.open || !$("queuePage").hidden || Date.now()<pool.until) {
           if(!workers.size) break
           await Promise.all(workers)
           continue
@@ -1916,7 +2199,7 @@ const panelMarkup = `
     observer.observe(select,{subtree:true,childList:true,attributes:true,attributeFilter:["class","disabled"]})
     // 页面长时间打开时，只为当前可见的表格续查到期行情。
     setInterval(()=>{
-      if(document.hidden || detail.open || busy) return
+      if(document.hidden || detail.open || !$("queuePage").hidden || busy) return
       const rect=host.getBoundingClientRect()
       if(rect.bottom>0 && rect.top<innerHeight) {
         // 价差筛选会暂时隐藏过期行，刷新前将这些行放回队列，防止整页变空后停止加载。

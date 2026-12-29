@@ -13,6 +13,10 @@ const paths = {
   filter:"M3 6h18 M6 12h12 M9 18h6",
   search:"M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6",
   close:"M6 6l12 12 M6 18L18 6",
+  queue:"M4 6h16M4 12h9M4 18h9M16 12l5 3-5 3z",
+  enqueue:"M4 6h16M4 12h8M4 18h8M18 12v8M14 16h8",
+  queued:"M4 6h16M4 12h8M4 18h8M14 16l3 3 5-6",
+  up:"M6 15l6-6 6 6",
   down:"M6 9l6 6 6-6", left:"M15 6l-6 6 6 6", right:"M9 6l6 6-6 6"
 }
 const icon = name => '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[name]+'"/></svg>'
@@ -22,7 +26,7 @@ const panelMarkup = `
   <header>
     <span class="app-icon">${icon("cards")}</span>
     <div class="heading">
-      <h2>补充包行情</h2>
+      <h2 id="panelTitle">补充包行情</h2>
       <div class="metrics">
         <span>${icon("gem")}<span id="balance"></span></span>
         <a id="sack" target="_blank" rel="noopener"></a>
@@ -42,8 +46,19 @@ const panelMarkup = `
       <span class="pick">${icon("folder")}<select id="folders" aria-label="切换收藏夹"></select>${icon("down")}</span>
       <button id="manage" title="管理收藏夹" aria-label="管理收藏夹">${icon("manage")}</button>
     </div>
+    <button id="queue" aria-controls="queuePage" aria-expanded="false">${icon("queue")}制作队列<b id="queueCount">0</b></button>
     <label class="right">仅可制作<input type="checkbox" role="switch" id="ready"></label>
   </div>
+  <section id="queuePage" aria-label="制作队列" hidden>
+    <div class="line queue-heading">
+      <button id="queueBack">${icon("left")}返回行情</button>
+      <button class="primary right" id="queueStart">${icon("queue")}一键制作</button>
+      <button class="right" id="queueStop" hidden>停止制作</button>
+    </div>
+    <label id="queueGemChoice" hidden><input type="checkbox" id="queueRestricted"><span id="queueGemText"></span></label>
+    <div id="queueStatus" role="status"></div>
+    <ol id="queueRows" class="list"></ol>
+  </section>
   <div class="list">
     <div class="profit-tools" role="group" aria-label="利润筛选与排序">
       <div class="group filters">

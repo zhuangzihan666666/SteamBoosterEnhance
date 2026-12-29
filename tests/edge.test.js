@@ -362,6 +362,139 @@ test("确认后仅制作选中的补充包，校验宝石、拦截重复提交�
   } finally {await ctx.close()}
 })
 
+test("制作队列按账号保存顺序，逐包等待回执，不越过余额不足项，可停止且不重试",async()=>{
+  const dir=path.resolve("extension")
+  const ctx=await chromium.launchPersistentContext("",{
+    channel:process.env.BROWSER_CHANNEL || "msedge",headless:true,
+    args:["--disable-extensions-except="+dir,"--load-extension="+dir]
+  })
+  try {
+    const page=await ctx.newPage()
+    page.setDefaultTimeout(6000)
+    const errors=[]
+    page.on("pageerror",e=>errors.push(e.message))
+    await ctx.route("**/*",route=>{
+      if(route.request().resourceType()!=="document") return route.fulfill({status:429})
+      return route.fulfill({contentType:"text/html; charset=utf-8",body:`
+        <!doctype html><select id="booster_game_selector"></select>
+        <script>
+        window.g_steamID="77"
+        window.calls=[]
+        window.dialogs=[]
+        const listeners=new Set()
+        window.$J=()=>({on:(type,fn)=>listeners.add(fn),off:(type,fn)=>listeners.delete(fn)})
+        window.original=result=>dialogs.push(result.appid)
+        window.CBoosterCreatorPage={
+          sm_flUserGooAmount:1500,sm_flUserTradableGooAmount:1500,sm_flUserUntradableGooAmount:0,
+          sm_rgBoosterData:{},ShowBoosterCreatedDialog:original,
+          ExecuteCreateBooster(game,choice){
+            const appid=game.appid
+            calls.push([appid,choice])
+            window.finish=(status=200)=>{
+              const success=status===200
+              if(success) {
+                this.ShowBoosterCreatedDialog({appid})
+                this.sm_flUserGooAmount-=game.price
+                if(choice===3) this.sm_flUserUntradableGooAmount=Math.max(0,this.sm_flUserUntradableGooAmount-game.price)
+                this.sm_flUserTradableGooAmount=this.sm_flUserGooAmount-this.sm_flUserUntradableGooAmount
+                game.unavailable=true
+              }
+              for(const fn of listeners) fn(null,{status,responseJSON:status===503?{}:{success}},{
+                url:"/tradingcards/ajaxcreatebooster/",data:"appid="+appid
+              })
+            }
+          }
+        }
+        for(const [appid,name,price] of [[1,"星空列车",500],[2,"月光",600],[3,"星河",600],
+          [4,"微风",300],[5,"雪山",400],[6,"远方",500]]) {
+          document.querySelector("select").add(new Option(name,appid))
+          CBoosterCreatorPage.sm_rgBoosterData[appid]={appid,name,price,unavailable:appid===5}
+        }
+        </script>`})
+    })
+    const el=selector=>page.locator(selector)
+    const click=selector=>el(selector).click()
+    const calls=()=>page.evaluate(()=>calls)
+    const row=name=>el("#rows tr").filter({hasText:name})
+    const queued=name=>el("#queueRows li").filter({hasText:name})
+    const status=text=>el("#queueStatus").filter({hasText:text}).waitFor()
+    const start=async()=>{await click("#queueStart");await click("#confirmQueue")}
+    const reload=async()=>{await page.reload();await click("#queue")}
+    await page.emulateMedia({colorScheme:"dark"})
+    await page.goto("https://steamcommunity.com/tradingcards/boostercreator/")
+    await click("#queue")
+    assert.ok(await el("#queueStart").isDisabled())
+    await click("#queueBack")
+    for(const name of ["星空列车","月光","雪山","远方","星河","微风"]) await row(name).locator(".enqueue").click()
+    await row("远方").locator(".hide").click()
+    await click("#queue")
+    await queued("月光").getByRole("button",{name:"上移"}).click()
+    await reload()
+    assert.deepEqual(await el(".queue-name strong").allTextContents(),["月光","星空列车","雪山","远方","星河","微风"])
+    assert.match(await queued("雪山").innerText(),/冷却中/)
+    assert.match(await queued("远方").innerText(),/已隐藏/)
+    await status("本次可制作 2 包")
+    if(process.env.PREVIEW) await el("#main").screenshot({path:".tmp/queue.png"})
+    await page.setViewportSize({width:320,height:844})
+    assert.ok(await el("#main,#queueRows,.queue-row").evaluateAll(nodes=>nodes.every(n=>n.scrollWidth<=n.clientWidth)))
+    await page.setViewportSize({width:1280,height:860})
+    await click("#queueStart")
+    assert.deepEqual(await el(".queue-preview li").allTextContents(),["月光 · 600 宝石","星空列车 · 500 宝石"])
+    await el("#confirmQueue").evaluate(b=>b.click())
+    await page.keyboard.press("Escape")
+    assert.deepEqual(await calls(),[])
+    await start()
+    assert.ok(await el("#queueBack").isDisabled())
+    assert.ok(await queued("月光").locator(".remove").isDisabled())
+    await page.waitForTimeout(750)
+    assert.deepEqual(await calls(),[[2,2]])
+    await page.evaluate(()=>finish())
+    await page.waitForFunction(()=>calls.length===2)
+    await page.evaluate(()=>finish())
+    await status("剩余宝石不足")
+    assert.deepEqual(await calls(),[[2,2],[1,2]])
+    assert.deepEqual(await page.evaluate(()=>[dialogs,CBoosterCreatorPage.ShowBoosterCreatedDialog===original]),[[],true])
+    assert.equal(await el("#balance").innerText(),"400 宝石")
+    assert.ok(await el("#queueStart").isDisabled())
+    assert.match(await queued("月光").innerText(),/冷却中/)
+    await queued("星河").locator(".remove").click()
+    await start()
+    await page.evaluate(()=>finish())
+    await status("制作完成")
+    assert.deepEqual(await calls(),[[2,2],[1,2],[4,2]])
+    await click("#queueBack")
+    assert.equal(await el("#queueCount").innerText(),"5")
+    assert.equal(await row("微风").locator(".make").count(),0)
+
+    // 模拟新的一天。限定可交易宝石时不能把受限部分计入预算。
+    await page.reload()
+    await page.evaluate(()=>Object.assign(CBoosterCreatorPage,{sm_flUserTradableGooAmount:500,sm_flUserUntradableGooAmount:1000}))
+    await click("#queue")
+    assert.ok(await el("#queueStart").isDisabled())
+    await el("#queueRestricted").check()
+    await start()
+    await click("#queueStop")
+    await page.evaluate(()=>finish())
+    await status("已停止")
+    assert.deepEqual(await calls(),[[2,3]])
+
+    await reload()
+    await start()
+    await page.evaluate(()=>{CBoosterCreatorPage.sm_rgBoosterData[1].price++;finish()})
+    await status("制作条件已变化")
+    assert.deepEqual(await calls(),[[2,2]])
+    for(const code of [400,503]) {
+      await reload()
+      await start()
+      await page.evaluate(value=>finish(value),code)
+      await status(code===400?"制作失败":"结果未确认")
+      assert.equal(await el("#queueStart").isDisabled(),code===503)
+      assert.deepEqual(await calls(),[[2,2]])
+    }
+    assert.deepEqual(errors,[])
+  } finally {await ctx.close()}
+})
+
 test("无需翻页即可加载全库，切页优先且筛选不丢任务", async () => {
   const dir=path.resolve("extension")
   const ctx=await chromium.launchPersistentContext("",{
@@ -515,13 +648,15 @@ test("先筛选再加载买单，两种利润独立排序、切换和取消",asy
       await page.setViewportSize({width,height:844})
       assert.ok(await page.locator("#main,#grid").evaluateAll(nodes=>nodes.every(el=>el.scrollWidth<=el.clientWidth)),"窗口宽度 "+width)
       if(!await page.locator("#sortField").isVisible()) continue
-      // 紧凑模式的收藏按钮和游戏名共用首行，防止自动排版额外占一行或覆盖链接。
+      // 紧凑模式的队列、收藏按钮和游戏名共用首行，防止自动排版额外占一行或覆盖链接。
       // 买单完成时会重建整行，在同一帧从稳定的 tbody 读取两个位置，避免混用两次渲染的节点。
       const aligned=await page.locator("#rows").evaluate(rows=>{
         const row=rows.rows[0]
         const name=row.querySelector(".game-link").getBoundingClientRect()
         const star=row.querySelector(".star").getBoundingClientRect()
-        return name.width>0 && star.width>0 && name.right<=star.left && name.top<star.bottom && star.top<name.bottom
+        const queue=row.querySelector(".enqueue").getBoundingClientRect()
+        return name.width>0 && queue.width>0 && name.right<=queue.left && queue.right<=star.left &&
+          name.top<star.bottom && star.top<name.bottom
       })
       assert.ok(aligned,"游戏名与收藏按钮应同排且不重叠，窗口宽度 "+width)
     }
