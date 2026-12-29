@@ -516,10 +516,14 @@ test("先筛选再加载买单，两种利润独立排序、切换和取消",asy
       assert.ok(await page.locator("#main,#grid").evaluateAll(nodes=>nodes.every(el=>el.scrollWidth<=el.clientWidth)),"窗口宽度 "+width)
       if(!await page.locator("#sortField").isVisible()) continue
       // 紧凑模式的收藏按钮和游戏名共用首行，防止自动排版额外占一行或覆盖链接。
-      const row=page.locator("#rows tr").first()
-      const name=await row.locator(".game-link").boundingBox()
-      const star=await row.locator(".star").boundingBox()
-      assert.ok(name.x+name.width<=star.x && name.y<star.y+star.height && star.y<name.y+name.height)
+      // 买单完成时会重建整行，在同一帧从稳定的 tbody 读取两个位置，避免混用两次渲染的节点。
+      const aligned=await page.locator("#rows").evaluate(rows=>{
+        const row=rows.rows[0]
+        const name=row.querySelector(".game-link").getBoundingClientRect()
+        const star=row.querySelector(".star").getBoundingClientRect()
+        return name.width>0 && star.width>0 && name.right<=star.left && name.top<star.bottom && star.top<name.bottom
+      })
+      assert.ok(aligned,"游戏名与收藏按钮应同排且不重叠，窗口宽度 "+width)
     }
     assert.equal(await page.locator("#sortField").inputValue(),"open")
     if(await page.evaluate(()=>CSS.supports("appearance","base-select"))) {

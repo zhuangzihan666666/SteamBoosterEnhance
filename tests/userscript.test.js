@@ -3,7 +3,18 @@ const assert = require("node:assert/strict")
 const fs = require("node:fs")
 const {chromium} = require("playwright-core")
 const build = require("../scripts/build-userscript.cjs")
-const script = fs.readFileSync("dist/SteamCardPack.user.js","utf8").replace(/\r\n/g,"\n")
+const script = fs.readFileSync("dist/SteamBoosterEnhance.user.js","utf8").replace(/\r\n/g,"\n")
+
+test("改名后新旧安装文件一致，更新和下载均指向新仓库",()=>{
+  const legacy=fs.readFileSync("dist/SteamCardPack.user.js","utf8").replace(/\r\n/g,"\n")
+  assert.ok(legacy===script,"旧版更新入口与新文件不一致")
+  const url="https://raw.githubusercontent.com/zhuangzihan666666/SteamBoosterEnhance/main/dist/SteamBoosterEnhance.user.js"
+  const metadata=Object.fromEntries([...script.matchAll(/^\/\/ @(\w+)[ \t]+(.+)$/gm)].map(m=>[m[1],m[2]]))
+  assert.equal(metadata.name,"Steam补充包增强版")
+  assert.equal(metadata.updateURL,url)
+  assert.equal(metadata.downloadURL,url)
+  assert.ok(fs.readFileSync("README.md","utf8").includes("]("+url+")"))
+})
 
 test("用户脚本与源码一致，并且只匹配补充包制作器",()=>{
   assert.ok(script===build(),"请运行 npm run build:userscript 后提交生成文件")

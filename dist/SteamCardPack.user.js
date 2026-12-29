@@ -1,12 +1,12 @@
 // ==UserScript==
-// @name          Steam 卡包助手
-// @namespace     https://github.com/zhuangzihan666666/SteamCardPack
-// @version       1.5.3
+// @name          Steam补充包增强版
+// @namespace     https://github.com/zhuangzihan666666/SteamBoosterEnhance
+// @version       1.5.4
 // @description   在 Steam 补充包制作器中对比卡牌和背景均价、补充包行情和宝石成本，管理收藏夹、隐藏游戏并确认制作补充包。
-// @homepageURL   https://github.com/zhuangzihan666666/SteamCardPack
-// @supportURL    https://github.com/zhuangzihan666666/SteamCardPack/issues
-// @updateURL     https://raw.githubusercontent.com/zhuangzihan666666/SteamCardPack/main/dist/SteamCardPack.user.js
-// @downloadURL   https://raw.githubusercontent.com/zhuangzihan666666/SteamCardPack/main/dist/SteamCardPack.user.js
+// @homepageURL   https://github.com/zhuangzihan666666/SteamBoosterEnhance
+// @supportURL    https://github.com/zhuangzihan666666/SteamBoosterEnhance/issues
+// @updateURL     https://raw.githubusercontent.com/zhuangzihan666666/SteamBoosterEnhance/main/dist/SteamBoosterEnhance.user.js
+// @downloadURL   https://raw.githubusercontent.com/zhuangzihan666666/SteamBoosterEnhance/main/dist/SteamBoosterEnhance.user.js
 // @match         https://steamcommunity.com/tradingcards/boostercreator*
 // @run-at        document-idle
 // @noframes

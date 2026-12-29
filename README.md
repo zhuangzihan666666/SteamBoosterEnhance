@@ -1,8 +1,8 @@
-# Steam 卡包助手
+# SteamBoosterEnhance · Steam补充包增强版
 
 在 [Steam 补充包制作器](https://steamcommunity.com/tradingcards/boostercreator/) 中对比卡牌、背景和补充包行情，查看扣费后的价差，管理收藏并确认制作补充包。支持桌面版 Edge 和 Chrome，提供篡改猴用户脚本和 Manifest V3 扩展两种安装方式。
 
-**[安装 Steam 卡包助手用户脚本](https://raw.githubusercontent.com/zhuangzihan666666/SteamCardPack/main/dist/SteamCardPack.user.js)** · [反馈问题](https://github.com/zhuangzihan666666/SteamCardPack/issues)
+**[安装 Steam补充包增强版](https://raw.githubusercontent.com/zhuangzihan666666/SteamBoosterEnhance/main/dist/SteamBoosterEnhance.user.js)** · [反馈问题](https://github.com/zhuangzihan666666/SteamBoosterEnhance/issues)
 
 ## 安装
 
@@ -11,12 +11,12 @@
 ### 方式一 · 篡改猴用户脚本
 
 1. 安装并启用 [Tampermonkey（篡改猴）](https://www.tampermonkey.net/)，按浏览器提示允许用户脚本运行。
-2. 点击[安装脚本](https://raw.githubusercontent.com/zhuangzihan666666/SteamCardPack/main/dist/SteamCardPack.user.js)，在篡改猴中确认安装。如果只看到源码，可直接将链接粘贴到篡改猴的“从 URL 安装”。
+2. 点击[安装脚本](https://raw.githubusercontent.com/zhuangzihan666666/SteamBoosterEnhance/main/dist/SteamBoosterEnhance.user.js)，在篡改猴中确认安装。如果只看到源码，可直接将链接粘贴到篡改猴的“从 URL 安装”。
 3. 登录 Steam 后刷新[补充包制作器](https://steamcommunity.com/tradingcards/boostercreator/)，向下滚动到“补充包行情”。后续更新由篡改猴按你的设置检查。
 
 ### 方式二 · 本地扩展
 
-1. [下载仓库 ZIP](https://github.com/zhuangzihan666666/SteamCardPack/archive/refs/heads/main.zip)，解压到长期保留的目录，找到其中的 `extension` 文件夹。
+1. [下载仓库 ZIP](https://github.com/zhuangzihan666666/SteamBoosterEnhance/archive/refs/heads/main.zip)，解压到长期保留的目录，找到其中的 `extension` 文件夹。
 2. 打开 `edge://extensions` 或 `chrome://extensions`，开启开发人员模式，选择“加载解压缩的扩展”，选中包含 `manifest.json` 的目录。
 3. 登录 Steam，刷新[补充包制作器](https://steamcommunity.com/tradingcards/boostercreator/)，向下滚动到原有制作器下方，即可查看“补充包行情”。
 
@@ -67,7 +67,7 @@ npm run build:userscript
 npm test
 ```
 
-脚本构建读取 `extension/manifest.json` 中的版本与脚本顺序，合并扩展源码和 `userscript/storage.js`，生成 `dist/SteamCardPack.user.js`。发布新版本时更新清单版本并一并提交构建结果。分支项目独立发布时先调整构建脚本中的仓库地址。
+脚本构建读取 `extension/manifest.json` 中的版本与脚本顺序，合并扩展源码和 `userscript/storage.js`，生成 `dist/SteamBoosterEnhance.user.js`，并为旧版更新地址保留一份相同内容的兼容文件。发布新版本时更新清单版本并一并提交构建结果。分支项目独立发布时先调整构建脚本中的仓库地址。
 
 浏览器测试通过独立临时配置加载实际扩展或生成的用户脚本，模拟脚本管理器接口，并拦截请求返回本地样本。单元测试使用 Node 内置测试框架。
 

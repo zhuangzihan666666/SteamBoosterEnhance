@@ -2,12 +2,12 @@ const fs = require("node:fs")
 const path = require("node:path")
 const root = path.resolve(__dirname,"..")
 const source = file => fs.readFileSync(path.join(root,file),"utf8").replace(/\r\n/g,"\n").trimEnd()
-const output = "dist/SteamCardPack.user.js"
+const repo="zhuangzihan666666/SteamBoosterEnhance"
+const output = "dist/SteamBoosterEnhance.user.js"
 
 function build() {
   // 与扩展共用版本、匹配地址和加载顺序，避免两种发布形式的业务规则分叉。
   const manifest=JSON.parse(source("extension/manifest.json"))
-  const repo="zhuangzihan666666/SteamCardPack"
   const url="https://raw.githubusercontent.com/"+repo+"/main/"+output
   const matches=new Set(manifest.content_scripts.flatMap(group=>group.matches))
   const metadata=[
@@ -39,7 +39,10 @@ function build() {
 if(require.main===module) {
   const file=path.join(root,output)
   fs.mkdirSync(path.dirname(file),{recursive:true})
-  fs.writeFileSync(file,build())
+  const script=build()
+  fs.writeFileSync(file,script)
+  // 旧版篡改猴仍从原文件名检查更新。两条路径返回同一份完整脚本，元数据只指向新地址。
+  fs.writeFileSync(path.join(root,"dist/SteamCardPack.user.js"),script)
   console.log(output)
 }
 module.exports=build

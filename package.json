@@ -1,4 +1,5 @@
 {
+  "name": "steam-booster-enhance",
   "private": true,
   "scripts": {
     "build:userscript": "node scripts/build-userscript.cjs",
