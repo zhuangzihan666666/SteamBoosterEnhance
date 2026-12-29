@@ -822,7 +822,19 @@
     const token=++ticket
     const active=()=>detail.open && token===ticket
     const body=popup(g.name+" · "+titles[1+kinds.indexOf(k)])
-    const message=add(body,"section","正在读取市场…")
+    const tools=add(body,"section","","line")
+    const message=add(tools,"div","正在读取市场…")
+    // 合成页只依赖 AppID 和卡牌类型，行情加载中或查询失败时也能打开。
+    if(k==="normal" || k==="foil") {
+      const foil=k==="foil"
+      const label=foil?"闪亮徽章合成页":"普通徽章合成页"
+      const link=add(tools,"a",label,"right")
+      link.id="badgeLink"
+      link.title="在新标签页打开「"+g.name+"」的"+label
+      // /my/ 由 Steam 解析到当前登录账号，border=1 指向同一游戏的闪亮徽章。
+      link.href="https://steamcommunity.com/my/gamecards/"+g.id+"/"+(foil?"?border=1":"")
+      link.insertAdjacentHTML("beforeend",icon("external"))
+    }
     try {
       const data=fresh(quotes.get(g.id))?quotes.get(g.id):await lookup(g.id,active)
       if(!active()) return
@@ -862,8 +874,8 @@
           if(!active()) return
           if(order.delisted && (k==="normal" || k==="foil")) {
             ticket++
-            body.replaceChildren()
-            add(body,"section","该游戏已移至「已下架」，卡牌已停止交易。")
+            body.replaceChildren(tools)
+            message.textContent="该游戏已移至「已下架」，卡牌已停止交易。"
             await classify(g.id,"卡牌已停售")
             return
           }

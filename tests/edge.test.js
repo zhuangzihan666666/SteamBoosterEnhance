@@ -66,16 +66,13 @@ test("Edge 制作器、浮窗、收藏、隐藏、账号隔离", async () => {
     await page.getByText("¥0.15",{exact:true}).waitFor()
     assert.ok((await page.locator("#rows").innerText()).includes("¥5.04"))
     assert.match(await page.locator("#rows").innerText(),/12月29日/)
-    const opened=ctx.waitForEvent("page",{timeout:8000})
-    await page.locator("#rows").getByRole("link",{name:"Test",exact:true}).click()
-    const shop=await opened
-    await shop.waitForURL("https://store.steampowered.com/app/730/",{timeout:8000})
-    await shop.close()
-    const exchangeOpened=ctx.waitForEvent("page",{timeout:8000})
-    await page.getByRole("link",{name:"Test · Steam Card Exchange"}).click()
-    const exchange=await exchangeOpened
-    await exchange.waitForURL("https://www.steamcardexchange.net/index.php?gamepage-appid-730",{timeout:8000})
-    await exchange.close()
+    const checkNewTab=async(link,url)=>{
+      const [tab]=await Promise.all([ctx.waitForEvent("page",{timeout:8000}),link.click()])
+      await tab.waitForURL(url,{timeout:8000})
+      await tab.close()
+    }
+    await checkNewTab(page.locator("#rows").getByRole("link",{name:"Test",exact:true}),"https://store.steampowered.com/app/730/")
+    await checkNewTab(page.getByRole("link",{name:"Test · Steam Card Exchange"}),"https://www.steamcardexchange.net/index.php?gamepage-appid-730")
     assert.equal(page.url(),"https://steamcommunity.com/tradingcards/boostercreator/")
     assert.equal(await page.locator("dialog[open]").count(),0)
     assert.ok((await page.locator("#main").boundingBox()).y>(await page.locator("main").boundingBox()).y)
@@ -98,6 +95,8 @@ test("Edge 制作器、浮窗、收藏、隐藏、账号隔离", async () => {
     await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"})
     await page.setViewportSize({width:390,height:844})
     const dialog=page.locator("#detail")
+    const badge=dialog.locator("a#badgeLink")
+    assert.ok(await badge.isHidden())
     assert.equal(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth),true)
     assert.equal(await dialog.locator("tbody tr:first-child td:last-child").getAttribute("data-label"),"扣费实收")
     if(process.env.PREVIEW) await dialog.screenshot({path:".tmp/detail.png"})
@@ -106,8 +105,25 @@ test("Edge 制作器、浮窗、收藏、隐藏、账号隔离", async () => {
     if(process.env.PREVIEW) await page.locator("#main").screenshot({path:".tmp/compact.png"})
     await page.setViewportSize(desktop)
     if(process.env.PREVIEW) await page.locator("#main").screenshot({path:".tmp/dark.png"})
+    // 普通卡与闪亮卡共用当前账号入口。实际打开新标签页，核对闪亮参数和原浮窗的保留状态。
+    for(const [kind,label,suffix] of [["normal","普通徽章",""],["foil","闪亮徽章","?border=1"]]) {
+      await click(".price."+kind)
+      const url="https://steamcommunity.com/my/gamecards/730/"+suffix
+      assert.ok((await badge.innerText()).includes(label))
+      assert.equal(await badge.getAttribute("href"),url)
+      assert.equal(await badge.getAttribute("target"),"_blank")
+      assert.ok(await badge.evaluate(a=>a.relList.contains("noopener")))
+      if(kind==="foil") await page.setViewportSize({width:320,height:844})
+      assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+      if(process.env.PREVIEW) await dialog.screenshot({path:".tmp/badge-"+kind+".png"})
+      await checkNewTab(badge,url)
+      assert.ok(await dialog.isVisible())
+      await click("#back")
+    }
+    await page.setViewportSize(desktop)
     await click(".price.pack")
     await page.locator("#detail").getByText("¥6.00",{exact:true}).waitFor()
+    assert.ok(await badge.isHidden())
     await click("#back")
     await page.reload()
     await open()

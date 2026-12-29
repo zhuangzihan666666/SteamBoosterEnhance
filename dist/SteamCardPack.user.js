@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name          Steam补充包增强版
 // @namespace     https://github.com/zhuangzihan666666/SteamBoosterEnhance
-// @version       1.6.0
+// @version       1.6.1
 // @description   在 Steam 补充包制作器中比较卡牌、背景和补充包行情，管理收藏夹和制作队列，确认后按顺序制作补充包。
 // @homepageURL   https://github.com/zhuangzihan666666/SteamBoosterEnhance
 // @supportURL    https://github.com/zhuangzihan666666/SteamBoosterEnhance/issues
@@ -894,6 +894,17 @@ progress::-webkit-progress-value { background:var(--accent);border-radius:4px }
 #detail header { padding:20px 22px 0;flex-wrap:nowrap }
 #title { font-size:20px;overflow-wrap:anywhere }
 #detail section { padding:16px 22px }
+#badgeLink {
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:7px 14px;
+  border-radius:22px;
+  background:var(--tint);
+  font-weight:600;
+  white-space:nowrap;
+}
+#badgeLink svg { width:15px;height:15px;stroke-width:2 }
 #detail:has(form,.craft) { width:min(500px,94vw) }
 .craft { overflow-wrap:anywhere }
 .craft strong { font-size:17px }
@@ -919,6 +930,7 @@ p.line button:last-child { color:var(--red) }
 @media (hover:hover) {
   button:enabled:hover,select:hover,#manage:hover,#folders:hover,.pages button:enabled:hover { background-color:var(--hover) }
   button.primary:hover:enabled { background-color:#005fc9 }
+  #badgeLink:hover { background:color-mix(in srgb,var(--accent) 20%,transparent);text-decoration:none }
   .make:enabled:hover { background:color-mix(in srgb,currentColor 20%,transparent) }
   nav button.active:hover { background:var(--selected) }
   tbody tr:hover { background:color-mix(in srgb,var(--accent) 4%,transparent) }
@@ -1030,6 +1042,7 @@ p.line button:last-child { color:var(--red) }
 @media (max-width:600px) {
   :host { width:calc(100% - 12px) }
   #detail header,#detail section { padding-inline:16px }
+  #badgeLink { margin-left:0 }
   #detail thead { display:none }
   #detail table,#detail tbody { display:block }
   #detail tr { display:grid;grid-template-columns:1fr 1fr;gap:10px;border-bottom:1px solid var(--line);padding:14px 16px }
@@ -1075,6 +1088,7 @@ const paths = {
   filter:"M3 6h18 M6 12h12 M9 18h6",
   search:"M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6",
   close:"M6 6l12 12 M6 18L18 6",
+  external:"M5 19 19 5M6 5h13v13",
   queue:"M4 6h16M4 12h9M4 18h9M16 12l5 3-5 3z",
   enqueue:"M4 6h16M4 12h8M4 18h8M18 12v8M14 16h8",
   queued:"M4 6h16M4 12h8M4 18h8M14 16l3 3 5-6",
@@ -1988,7 +2002,19 @@ const panelMarkup = `
     const token=++ticket
     const active=()=>detail.open && token===ticket
     const body=popup(g.name+" · "+titles[1+kinds.indexOf(k)])
-    const message=add(body,"section","正在读取市场…")
+    const tools=add(body,"section","","line")
+    const message=add(tools,"div","正在读取市场…")
+    // 合成页只依赖 AppID 和卡牌类型，行情加载中或查询失败时也能打开。
+    if(k==="normal" || k==="foil") {
+      const foil=k==="foil"
+      const label=foil?"闪亮徽章合成页":"普通徽章合成页"
+      const link=add(tools,"a",label,"right")
+      link.id="badgeLink"
+      link.title="在新标签页打开「"+g.name+"」的"+label
+      // /my/ 由 Steam 解析到当前登录账号，border=1 指向同一游戏的闪亮徽章。
+      link.href="https://steamcommunity.com/my/gamecards/"+g.id+"/"+(foil?"?border=1":"")
+      link.insertAdjacentHTML("beforeend",icon("external"))
+    }
     try {
       const data=fresh(quotes.get(g.id))?quotes.get(g.id):await lookup(g.id,active)
       if(!active()) return
@@ -2028,8 +2054,8 @@ const panelMarkup = `
           if(!active()) return
           if(order.delisted && (k==="normal" || k==="foil")) {
             ticket++
-            body.replaceChildren()
-            add(body,"section","该游戏已移至「已下架」，卡牌已停止交易。")
+            body.replaceChildren(tools)
+            message.textContent="该游戏已移至「已下架」，卡牌已停止交易。"
             await classify(g.id,"卡牌已停售")
             return
           }

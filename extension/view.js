@@ -13,6 +13,7 @@ const paths = {
   filter:"M3 6h18 M6 12h12 M9 18h6",
   search:"M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6",
   close:"M6 6l12 12 M6 18L18 6",
+  external:"M5 19 19 5M6 5h13v13",
   queue:"M4 6h16M4 12h9M4 18h9M16 12l5 3-5 3z",
   enqueue:"M4 6h16M4 12h8M4 18h8M18 12v8M14 16h8",
   queued:"M4 6h16M4 12h8M4 18h8M14 16l3 3 5-6",

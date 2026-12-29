@@ -292,6 +292,17 @@ progress::-webkit-progress-value { background:var(--accent);border-radius:4px }
 #detail header { padding:20px 22px 0;flex-wrap:nowrap }
 #title { font-size:20px;overflow-wrap:anywhere }
 #detail section { padding:16px 22px }
+#badgeLink {
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:7px 14px;
+  border-radius:22px;
+  background:var(--tint);
+  font-weight:600;
+  white-space:nowrap;
+}
+#badgeLink svg { width:15px;height:15px;stroke-width:2 }
 #detail:has(form,.craft) { width:min(500px,94vw) }
 .craft { overflow-wrap:anywhere }
 .craft strong { font-size:17px }
@@ -317,6 +328,7 @@ p.line button:last-child { color:var(--red) }
 @media (hover:hover) {
   button:enabled:hover,select:hover,#manage:hover,#folders:hover,.pages button:enabled:hover { background-color:var(--hover) }
   button.primary:hover:enabled { background-color:#005fc9 }
+  #badgeLink:hover { background:color-mix(in srgb,var(--accent) 20%,transparent);text-decoration:none }
   .make:enabled:hover { background:color-mix(in srgb,currentColor 20%,transparent) }
   nav button.active:hover { background:var(--selected) }
   tbody tr:hover { background:color-mix(in srgb,var(--accent) 4%,transparent) }
@@ -428,6 +440,7 @@ p.line button:last-child { color:var(--red) }
 @media (max-width:600px) {
   :host { width:calc(100% - 12px) }
   #detail header,#detail section { padding-inline:16px }
+  #badgeLink { margin-left:0 }
   #detail thead { display:none }
   #detail table,#detail tbody { display:block }
   #detail tr { display:grid;grid-template-columns:1fr 1fr;gap:10px;border-bottom:1px solid var(--line);padding:14px 16px }
